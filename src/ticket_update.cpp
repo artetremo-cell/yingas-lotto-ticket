@@ -17,6 +17,7 @@
 #include <mbedtls/sha256.h>
 #include "ticket_version.h"
 #include "ticket_update.h"
+#include "ticket_web.h"
 
 static const char SCHLUESSEL[] =
   "-----BEGIN PUBLIC KEY-----\n"
@@ -93,7 +94,7 @@ static bool leseStand(Stand &s) {
   String t;
   { WiFiClientSecure tls; WiFiClient offen; HTTPClient http;
     int code = hole(http, tls, offen, quelle);
-    if (code != 200 || http.getSize() > 1024) { Serial.printf("[Update] Abfrage: Code %d\n", code); http.end(); return false; }
+    if (code != 200 || http.getSize() > 1024) { Serial.printf("[Update] Abfrage: Code %d\n", code); http.end(); if (code < 0 && WiFi.RSSI() == 0) ticketWlanNeu(); return false; }
     t = http.getString(); http.end(); }
   int nl = t.indexOf('\n'); if (nl < 0 || t.length() > 1024) return false;
   String z = t.substring(0, nl), sig = t.substring(nl + 1); z.trim(); sig.trim();
@@ -111,8 +112,14 @@ static bool einspielen(const Stand &s) {
   const size_t PUF = 2048; uint8_t *puf = (uint8_t *)malloc(PUF);
   mbedtls_sha256_context sha; mbedtls_sha256_init(&sha); mbedtls_sha256_starts_ret(&sha, 0);
   uint32_t da = 0; bool ok = puf != nullptr;
-  for (int runde = 0; ok && da < s.groesse && runde < 8; runde++) {
-    if (runde) { Serial.printf("[Update] weiter ab %u (WLAN %d, %d dBm)\n", da, WiFi.status(), WiFi.RSSI()); vTaskDelay(10000 / portTICK_PERIOD_MS); }
+  int ohne = 0;                              // Runden ohne Fortschritt
+  for (int runde = 0; ok && da < s.groesse && runde < 40 && ohne < 6; runde++) {
+    if (runde) {
+      Serial.printf("[Update] weiter ab %u (WLAN %d, %d dBm)\n", da, WiFi.status(), WiFi.RSSI());
+      if (WiFi.status() != WL_CONNECTED || WiFi.RSSI() == 0 || ohne) ticketWlanNeu();
+      vTaskDelay((ohne ? 8000 : 2000) / portTICK_PERIOD_MS);
+    }
+    const uint32_t vorher = da; ohne++;
     WiFiClientSecure tls; WiFiClient offen; HTTPClient http;
     int code = hole(http, tls, offen, s.url, da);
     if (code != (da ? 206 : 200)) { Serial.printf("[Update] Firmware: Code %d\n", code); http.end(); continue; }
@@ -127,6 +134,7 @@ static bool einspielen(const Stand &s) {
       da += n; letzte = millis(); vTaskDelay(1);
     }
     http.end();
+    if (da > vorher) ohne = 0;
   }
   uint8_t h[32]; mbedtls_sha256_finish_ret(&sha, h); mbedtls_sha256_free(&sha); free(puf);
   ok = ok && da == s.groesse && memcmp(h, s.sha, 32) == 0;

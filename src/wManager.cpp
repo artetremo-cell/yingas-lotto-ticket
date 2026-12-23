@@ -253,6 +253,23 @@ static bool verbinde(const String &s, const String &p, uint32_t ms) {
   for (uint32_t t = millis(); millis() - t < ms;) { if (WiFi.status() == WL_CONNECTED) return true; ticketKnopf(); delay(50); }
   WiFi.disconnect(false, false); delay(200); return false;
 }
+// Nach Stoerungen meldet der ESP32 manchmal "verbunden", obwohl nichts durchgeht (Empfang 0 dBm). Dann hilft nur
+// neu verbinden. Wird vom Mining und vom Update benutzt, deshalb gesperrt; kurz hintereinander nur einmal.
+static SemaphoreHandle_t wlanSperre = xSemaphoreCreateMutex();
+bool ticketWlanNeu() {
+  static uint32_t letzte = 0;
+  xSemaphoreTake(wlanSperre, portMAX_DELAY);
+  if (!letzte || millis() - letzte > 20000UL || WiFi.status() != WL_CONNECTED) {
+    Serial.println("Selbstheilung: WLAN wird komplett neu aufgebaut");
+    String s = WiFi.SSID(), p = WiFi.psk(); if (!s.length()) { s = hole("ssid"); p = hole("psk"); }
+    WiFi.disconnect(false, false); vTaskDelay(1000 / portTICK_PERIOD_MS);
+    if (s.length()) WiFi.begin(s.c_str(), p.length() ? p.c_str() : nullptr); else WiFi.begin();
+    for (int i = 0; i < 30 && WiFi.status() != WL_CONNECTED; i++) vTaskDelay(500 / portTICK_PERIOD_MS);
+    Serial.printf("WLAN nach Neuaufbau: %s, %d dBm\n", WiFi.status() == WL_CONNECTED ? "verbunden" : "noch nicht", WiFi.RSSI());
+    letzte = millis();
+  }
+  bool ok = WiFi.status() == WL_CONNECTED; xSemaphoreGive(wlanSperre); return ok;
+}
 static void suche() {
   int n = WiFi.scanNetworks(); netze = "";
   for (int i = 0; i < n && i < 20; i++) { String s = WiFi.SSID(i); bool doppelt = !s.length(); for (int k = 0; k < i; k++) if (WiFi.SSID(k) == s) doppelt = true; if (!doppelt) netze += "<option value=\"" + esc(s) + "\">" + esc(s) + "</option>"; }

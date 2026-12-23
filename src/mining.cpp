@@ -220,6 +220,7 @@ static uint32_t RandomGet()
 
 void saveStat();
 void ticketNeustart();
+bool ticketWlanNeu();
 void runStratumWorker(void *name) {
 
 // TEST: https://bitcoin.stackexchange.com/questions/22929/full-example-data-for-scrypt-stratum-client
@@ -290,18 +291,12 @@ void runStratumWorker(void *name) {
     }
 
     if (wlanHart) {
-      Serial.println("Selbstheilung: WLAN wird komplett neu aufgebaut");
       mMonitor.NerdStatus = NM_Connecting;
-      String ssid = WiFi.SSID(), psk = WiFi.psk();
       client.stop();
       isMinerSuscribed = false;
-      WiFi.disconnect(false, false);
-      vTaskDelay(1000 / portTICK_PERIOD_MS);
-      if (ssid.length()) WiFi.begin(ssid.c_str(), psk.c_str()); else WiFi.begin();
+      ticketWlanNeu();
       lastWifiReset = millis();
       poolFails = 0;
-      for (int i = 0; i < 30 && WiFi.status() != WL_CONNECTED; i++) vTaskDelay(500 / portTICK_PERIOD_MS);
-      Serial.printf("WLAN nach Neuaufbau: %s, IP %s\n", WiFi.status() == WL_CONNECTED ? "verbunden" : "noch nicht", WiFi.localIP().toString().c_str());
       continue;
     }
     poolFails = 0;
