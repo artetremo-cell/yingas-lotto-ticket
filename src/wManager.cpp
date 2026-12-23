@@ -300,13 +300,13 @@ bool ticketGrussSetzen(const String &u) {
   String url = u; url.trim(); bool weg = url == "-";
   if (!weg) { if (!url.startsWith("https://") || url.length() > 110) return false; for (char c : url) if (c <= ' ' || c > '~' || strchr("\"'<>`\\", c)) return false; }
   Preferences p; p.begin("gruss", false); if (weg) p.clear(); else p.putString("url", url); p.end();
-  setze("gelesen", ""); return true;
+  return true;
 }
 static void grussVorEinrichtung() {
-  String url = grussLink(); if (!url.length() || hole("gelesen") == "1" || !cydGrussZeigen(url)) return;
+  String url = grussLink(); if (!url.length() || !cydGrussZeigen(url)) return;
   Serial.println("Nachricht wird gezeigt"); mMonitor.NerdStatus = NM_hashing;   // LED: Regenbogen
   while (!cydGrussFertig()) { ticketKnopf(); delay(20); }
-  setze("gelesen", "1"); Serial.println("Nachricht gelesen");
+  drawLoadingScreen(); Serial.println("Nachricht gelesen");
 }
 
 void reset_configuration() {
@@ -326,7 +326,11 @@ void init_WifiManager() {
   bool konfig = nvMem.loadConfig(&Settings) && strcmp(Settings.BtcWallet, DEFAULT_WALLETID);
   String s = hole("ssid"), p = hole("psk");
   if (!s.length()) { wifi_config_t c; if (esp_wifi_get_config(WIFI_IF_STA, &c) == ESP_OK) { char t[65]; strlcpy(t, (char *)c.sta.ssid, 33); s = t; strlcpy(t, (char *)c.sta.password, 65); p = t; } }
-  if (!konfig || !s.length()) { grussVorEinrichtung(); starteEinrichtung(true); }
+  // Nachricht bei jedem Einschalten, bis das Ticket einmal erfolgreich im WLAN war. Nicht nach dem eigenen Neustart
+  // beim Einrichten: War das WLAN-Passwort falsch, soll gleich wieder die Einrichtung mit der Meldung kommen.
+  bool leer = !konfig || !s.length();
+  if (hole("fertig") != "1" && (leer || esp_reset_reason() != ESP_RST_SW)) grussVorEinrichtung();
+  if (leer) starteEinrichtung(true);
   mMonitor.NerdStatus = NM_Connecting;
   String as = hole("alt_s");
   if (verbinde(s, p, 40000)) { if (as.length()) { setze("alt_s", ""); setze("alt_p", ""); } }
