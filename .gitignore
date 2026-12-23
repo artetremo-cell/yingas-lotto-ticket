@@ -1,0 +1,9 @@
+.pio/
+firmware/
+freigabe/
+__pycache__/
+*.log
+*.pem
+werkzeug/schluesselpfad.txt
+werkzeug/.cyd.sock
+*.png
