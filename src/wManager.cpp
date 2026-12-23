@@ -30,6 +30,8 @@ extern unsigned long mTriggerUpdate;
 void cydHelligkeit(int h);
 void cydAdresseZeigen(const String &a, const String &b);
 bool cydDisplayAn();
+bool cydGrussZeigen(const String &url);
+bool cydGrussFertig();
 const uint8_t *ticketSchrift(size_t &n);
 void ticketKnopf();                           // NerdMinerV2.ino.cpp
 String ticketHashrate();                      // monitor.cpp
@@ -149,6 +151,7 @@ static void seiteFeedback() {
         "$('o').onclick=()=>{if(!$('k').value.trim()&&!$('b').value.trim()){alert('Bitte erst kurz beschreiben, worum es geht.');return}window.open('https://github.com/artetremo-cell/yingas-lotto-ticket/issues/new?title='+encodeURIComponent(T())+'&body='+encodeURIComponent(B()),'_blank','noopener')};"
         "$('c').onclick=()=>{const x=document.createElement('textarea');x.value=T()+'\\n\\n'+B();document.body.append(x);x.select();x.setSelectionRange(0,9999);const ok=document.execCommand('copy');x.remove();$('c').textContent=ok?'Kopiert!':'Kopieren ging nicht'}</script>");
 }
+static String grussLink();
 static String passwortFelder() { return "<label>Neues Passwort<input type=password name=p1 minlength=6 maxlength=64 required autocomplete=new-password></label><label>Noch einmal<input type=password name=p2 minlength=6 maxlength=64 required autocomplete=new-password></label>"; }
 static void seitePasswort() {
   seite("<section><h2>Willkommen!</h2><p>Vergib zuerst ein Passwort für diese Oberfläche. Damit meldest du dich später auch zu Hause im WLAN an, wenn du etwas ändern möchtest.</p>" + form("/passwort") + passwortFelder() +
@@ -176,6 +179,7 @@ static void seiteEinstellungen() {
   String s; s.reserve(6500);
   if (pwOhne()) s += "<div class=w>Kein Passwort gesetzt: Jeder in deinem WLAN kann hier alles ändern, auch die Bitcoin-Adresse.</div>";
   s += "<section><h2>Übersicht</h2><dl id=d></dl></section><script>async function l(){try{let j=await(await fetch('/status')).json(),d=document.getElementById('d');d.textContent='';for(let k in j){let a=document.createElement('dt'),b=document.createElement('dd');a.textContent=k;b.textContent=j[k];d.append(a,b)}}catch(e){}}l();setInterval(l,5000)</script>";
+  String gruss = grussLink(); if (gruss.length()) s += "<a class=k target=_blank rel=\"noopener noreferrer\" href=\"" + esc(gruss) + "\">💌 Deine Nachricht ansehen</a>";
   s += "<section><h2>Gewinn-Adresse</h2>" + form("/speichern") + walletFeld() + "<details><summary>Pool (für Fortgeschrittene)</summary>" + poolFelder() + "</details><button>Speichern</button></form></section>";
   s += "<section><h2>Anzeige</h2>" + form("/anzeige") + "<label>Helligkeit<input type=range name=hell min=10 max=255 value=" + String(constrain(Settings.Brightness, 10, 255)) + "></label><label>Zeitzone (Stunden zur Weltzeit)<input type=number name=zone min=-12 max=14 required value=" + String(Settings.Timezone) +
        "></label><small>Deutschland: 1</small><label><input type=checkbox name=sommer value=1" + (sommerzeit ? " checked" : "") + ">Sommerzeit automatisch</label><button>Speichern</button></form>" + form("/drehen") + "<button class=g>Bild auf den Kopf drehen</button></form></section>";
@@ -289,6 +293,22 @@ static void starteEinrichtung(bool endlos) {
   }
 }
 
+// Persoenliche Nachricht: Der Link liegt nur auf dem Geraet, in einem eigenen Speicherbereich, der auch
+// "Alles loeschen" uebersteht. Danach wird die Nachricht vor der Einrichtung wieder gezeigt.
+static String grussLink() { Preferences p; p.begin("gruss", true); String s = p.isKey("url") ? p.getString("url") : String(); p.end(); return s; }
+bool ticketGrussSetzen(const String &u) {
+  String url = u; url.trim(); bool weg = url == "-";
+  if (!weg) { if (!url.startsWith("https://") || url.length() > 110) return false; for (char c : url) if (c <= ' ' || c > '~' || strchr("\"'<>`\\", c)) return false; }
+  Preferences p; p.begin("gruss", false); if (weg) p.clear(); else p.putString("url", url); p.end();
+  setze("gelesen", ""); return true;
+}
+static void grussVorEinrichtung() {
+  String url = grussLink(); if (!url.length() || hole("gelesen") == "1" || !cydGrussZeigen(url)) return;
+  Serial.println("Nachricht wird gezeigt"); mMonitor.NerdStatus = NM_hashing;   // LED: Regenbogen
+  while (!cydGrussFertig()) { ticketKnopf(); delay(20); }
+  setze("gelesen", "1"); Serial.println("Nachricht gelesen");
+}
+
 void reset_configuration() {
   Serial.println("Alles loeschen, Neustart");
   Preferences p; p.begin("ticket", false); p.clear(); p.end();
@@ -306,7 +326,7 @@ void init_WifiManager() {
   bool konfig = nvMem.loadConfig(&Settings) && strcmp(Settings.BtcWallet, DEFAULT_WALLETID);
   String s = hole("ssid"), p = hole("psk");
   if (!s.length()) { wifi_config_t c; if (esp_wifi_get_config(WIFI_IF_STA, &c) == ESP_OK) { char t[65]; strlcpy(t, (char *)c.sta.ssid, 33); s = t; strlcpy(t, (char *)c.sta.password, 65); p = t; } }
-  if (!konfig || !s.length()) starteEinrichtung(true);
+  if (!konfig || !s.length()) { grussVorEinrichtung(); starteEinrichtung(true); }
   mMonitor.NerdStatus = NM_Connecting;
   String as = hole("alt_s");
   if (verbinde(s, p, 40000)) { if (as.length()) { setze("alt_s", ""); setze("alt_p", ""); } }

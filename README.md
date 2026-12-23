@@ -47,6 +47,11 @@ esptool --port /dev/ttyUSB0 write-flash 0 yingas-lotto-ticket-komplett.bin
 
 Selbst bauen: `pio run -t upload`. Wer eigene Updates verteilen will, braucht einen eigenen Schlüssel und eine eigene Adresse in `src/ticket_update.cpp`.
 
+## Persönliche Nachricht (zum Verschenken)
+
+Über die USB-Konsole (115200 Baud) lässt sich mit `gruss https://...` ein Link hinterlegen, `gruss -` entfernt ihn. Das Gerät zeigt ihn
+vor der Einrichtung einmal als QR-Code und danach als Knopf auf der Einstellungsseite. Der Link liegt nur auf dem Gerät.
+
 ## Lizenzen
 
 - Code: MIT, siehe [LICENSE](LICENSE). Grundlage ist NerdMiner v2, © 2023 Bitmaker, mit Teilen des HAN Miner von Valerio Vaccaro.

@@ -10,6 +10,7 @@
 #include "ticket_version.h"
 #include "ticket_update.h"
 #include "ticket_web.h"
+#include <qrcode.h>
 #include "monitor.h"
 #include "OpenFontRender.h"
 #include <SPI.h>
@@ -46,6 +47,8 @@ static volatile uint16_t cydFlashColor = 0;   // 0=weiss 1=gruen 2=gold
 static unsigned long cydLastElapsed = 1000;
 static volatile bool cydShotReq = false;      // USB "bild": Bildschirmfoto
 static volatile unsigned long cydMonitorSeen = 0; // letzter Lauf des Monitor-Tasks
+static volatile uint32_t cydGrussSeit = 0;      // Nachricht wird gezeigt (0 = nein)
+static volatile bool cydGrussWeiter = false;
 static void cydSendShot();
 static void cydUiTask(void *);
 
@@ -545,6 +548,29 @@ void cydAdresseZeigen(const String &a, const String &b) {
   background.pushSprite(170, 53); background.deleteSprite();
 }
 
+// "Eine Nachricht fuer dich": QR-Code mit dem hinterlegten Link, bis aufs Display getippt wird
+static void cydQrMalen(esp_qrcode_handle_t q) {
+  int n = esp_qrcode_get_size(q), g = 192 / (n + 6); if (g < 2) return;
+  int r = (n + 6) * g, x0 = 222 - r / 2, y0 = 120 - r / 2;
+  tft.fillRoundRect(x0, y0, r, r, 6, CYD_TXT);
+  for (int y = 0; y < n; y++) for (int x = 0; x < n; x++) if (esp_qrcode_get_module(q, x, y)) tft.fillRect(x0 + (x + 3) * g, y0 + (y + 3) * g, g, g, TFT_BLACK);
+}
+bool cydGrussZeigen(const String &url) {
+  tft.fillScreen(TFT_BLACK);
+  esp_qrcode_config_t c = {cydQrMalen, 12, ESP_QRCODE_ECC_LOW};
+  if (esp_qrcode_generate(&c, url.c_str()) != ESP_OK) return false;
+  createBackgroundSprite(122, 118); background.fillSprite(TFT_BLACK);
+  cydText("Eine", 'm', 61, 34, 32, 118, CYD_TXT, TFT_BLACK); cydText("Nachricht", 'm', 61, 66, 28, 118, CYD_TXT, TFT_BLACK); cydText("f\xC3\xBCr dich!", 'm', 61, 98, 32, 118, CYD_TXT, TFT_BLACK);
+  background.pushSprite(2, 6); background.deleteSprite();
+  createBackgroundSprite(122, 104); background.fillSprite(TFT_BLACK);
+  cydText("QR-Code mit dem", 'm', 61, 16, 15, 118, CYD_TXT, TFT_BLACK); cydText("Handy scannen", 'm', 61, 32, 15, 118, CYD_TXT, TFT_BLACK);
+  cydText("Fertig gelesen?", 'm', 61, 66, 15, 118, CYD_TXT, TFT_BLACK); cydText("Hier tippen", 'm', 61, 82, 15, 118, CYD_TXT, TFT_BLACK);
+  background.pushSprite(2, 130); background.deleteSprite();
+  cydGrussWeiter = false; cydGrussSeit = millis() | 1;
+  return true;
+}
+bool cydGrussFertig() { if (cydGrussWeiter) cydGrussSeit = 0; return cydGrussWeiter; }
+
 void esp32_2432S028R_SetupScreen(void)
 {
   tft.fillScreen(TFT_BLACK);
@@ -586,6 +612,7 @@ static void cydApplyDisplay(bool on) {
 static void cydHandleTap(int16_t t_x, int16_t t_y) {
   cydLastAction = millis();
   if (!cydDispOn) { cydApplyDisplay(true); return; }  // Tippen weckt das Display
+  if (cydGrussSeit) { if (millis() - cydGrussSeit > 3000) cydGrussWeiter = true; return; }   // nicht aus Versehen beim Einstecken
   if (((t_x > 109) && (t_x < 211)) && ((t_y > 185) && (t_y < 241))) {
     bottomScreenBlue ^= true;                          // Farbe der Pool-Leiste
     hasChangedScreen = true;
@@ -692,6 +719,7 @@ static void cydUiTask(void *) {
       else if (zeile == "update") { Serial.println("Suche Update"); ticketUpdateSofort(); }
       else if (zeile.startsWith("updatequelle ")) { ticketUpdateQuelle(zeile.substring(13)); Serial.println("ok"); }
       else if (zeile == "passwortweg") { ticketPasswortWeg(); Serial.println("ok, Passwort der Oberflaeche geloescht"); }
+      else if (zeile.startsWith("gruss ")) Serial.println(ticketGrussSetzen(zeile.substring(6)) ? "Nachricht gespeichert" : "Link ungueltig");
       else if (zeile == "wlanaus") { Serial.println("Test: WLAN wird getrennt"); WiFi.setAutoReconnect(false); WiFi.disconnect(false, false); }
       else if (zeile == "drehen") { Serial.println("ok"); cydRotateReq = true; }
       else if (sscanf(zeile.c_str(), "tipp %d %d", &x, &y) == 2) { Serial.println("ok"); cydHandleTap(x, y); }
